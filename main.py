@@ -1,22 +1,13 @@
-# Undervisited Radar: make.fun bounty entry.
+# Undervisited Radar: make.fun bounty entry (ranks under-visited games worth a look).
 # Reads the snapshot JSON from /input/<id>.in and writes {"ranked": [...]} to /output/<id>.out.
-# Signals: recent-vs-early daily visit growth and favorites per visit, gated by the platform trend.
+# Signals: recent daily-visit level, favorites per visit, and day-over-day rising, gated by platform trend.
 import json
 import math
 import os
 
-VISITS_CUTOFF = 25000
-WINDOW = 4
-SLOPE_GATE = -0.008
-MAX_RESULTS = 10
-
-
-def mean(values):
-    return sum(values) / len(values) if values else 0.0
-
 
 def platform_slope(games):
-    rows = [g["daily_visits"] for g in games if g["visits"] >= VISITS_CUTOFF]
+    rows = [g["daily_visits"] for g in games if g["visits"] >= 25000]
     plat = [sum(day) for day in zip(*rows)]
     n = len(plat)
     if n < 2:
@@ -31,31 +22,25 @@ def platform_slope(games):
 
 def game_score(game):
     dv = game["daily_visits"]
-    mid = len(dv) // 2
-    early = dv[max(0, mid - WINDOW):mid]
-    recent = dv[-WINDOW:]
-    growth = (mean(recent) + 1.0) / (mean(early) + 1.0)
-    favr = game["favorites"] / (game["visits"] if game["visits"] > 0 else 1)
-    return math.log(growth) + 3.0 * math.log(favr + 0.01)
+    v = game["visits"]
+    level = sum(dv[-3:]) / 3.0
+    favr = game["favorites"] / (v if v > 0 else 1)
+    rising = 1.0 if dv[-1] >= dv[-2] else 0.0
+    return math.log(level + 1.0) + 3.0 * math.log(favr + 0.01) + rising
 
 
 def main():
     in_name = sorted(f for f in os.listdir("/input") if f.endswith(".in"))[0]
     case_id = in_name.removesuffix(".in")
     with open(os.path.join("/input", in_name), encoding="utf-8") as fh:
-        games = json.load(fh).get("games") or []
+        games = json.load(fh)["games"]
 
-    slope = platform_slope(games)
-    if slope < SLOPE_GATE:
+    if platform_slope(games) < -0.008:
         ranked = []
     else:
-        scored = []
-        for g in games:
-            if g["visits"] >= VISITS_CUTOFF:
-                continue
-            scored.append((-game_score(g), g["id"]))
-        scored.sort()
-        ranked = [gid for _, gid in scored[:MAX_RESULTS]]
+        scored = [(game_score(g), g["id"]) for g in games if g["visits"] < 25000]
+        scored.sort(key=lambda t: (-t[0], t[1]))
+        ranked = [gid for _, gid in scored[:10]]
 
     os.makedirs("/output", exist_ok=True)
     with open(os.path.join("/output", case_id + ".out"), "w", encoding="utf-8") as fh:
